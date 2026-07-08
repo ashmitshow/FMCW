@@ -23,9 +23,9 @@ C = 299_792_458.0              # speed of light, m/s
 # ----------------------------------------------------------------------------
 # Waveform / RF parameters
 # ----------------------------------------------------------------------------
-FC        = 2.44e9             # center frequency [Hz]  (sweep 2.42-2.46 GHz, in ISM)
-B         = 40e6              # sweep bandwidth [Hz]   -> dR = C/(2B) = 3.75 m
-FS        = 50e6              # sample rate [Hz]       (FS > B; < B210 56 MHz USB3 limit)
+FC        = 2.44e9             # center frequency [Hz]  (sweep 2.425-2.455 GHz, in ISM)
+B         = 30e6              # sweep bandwidth [Hz]   -> dR = C/(2B) = 5.0 m
+FS        = 40e6              # sample rate [Hz]  (FS > B; 40 MSPS full-duplex fits USB3)
 T_SWEEP   = 1e-3              # sweep (chirp) period [s]  -> PRF = 1 kHz
 
 # ----------------------------------------------------------------------------
@@ -63,14 +63,20 @@ TX_AMPLITUDE = 0.6
 # File / transport paths
 # ----------------------------------------------------------------------------
 CHIRP_FILE = "chirp.bin"            # complex64 LFM chirp, one period (N_SWEEP samples)
-BEAT_FILE  = "beat.cfile"          # complex64 de-chirped beat stream from the flowgraph
-ZMQ_ADDR   = "tcp://127.0.0.1:5555"  # live beat stream (flowgraph PUB -> python SUB)
+BEAT_FILE  = "beat.cfile"          # complex64 RAW RX stream captured by the flowgraph
+ZMQ_ADDR   = "tcp://127.0.0.1:5555"  # live raw-RX stream (flowgraph PUB -> python SUB)
+# The live ZMQ path publishes ONE whole sweep (N_SWEEP-sample vector) every
+# ZMQ_SWEEP_DECIM sweeps, so each message is a complete, internally-contiguous
+# sweep and the display rate stays modest (PRF / decim).  The full-rate raw
+# stream still goes to BEAT_FILE for offline analysis.
+ZMQ_SWEEP_DECIM = 20               # publish 1 sweep in N -> ~50 Hz display @ 1 kHz PRF
 
 # ----------------------------------------------------------------------------
 # Analysis window: search band for the target beat (metres).
 # Exclude the DC / direct-path leakage bin near zero range.
 # ----------------------------------------------------------------------------
-R_SEARCH_MIN = 2.0 * RANGE_RES     # ignore leakage-dominated bins (~7.5 m)
+R_SEARCH_MIN = 2.0                 # metres: exclude only the DC/leakage bin 0;
+                                   # a near target (e.g. 5 m = bin 1) stays searchable
 R_SEARCH_MAX = 300.0               # practical OTA ceiling for a strong reflector
 
 

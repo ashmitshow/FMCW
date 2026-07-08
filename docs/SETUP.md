@@ -102,8 +102,8 @@ python3 processing/fmcw_live.py --file beat.cfile   # or tail the growing file
 
 | Symptom | Cause / fix |
 |---|---|
-| `O` (overflow) on console | Host can't keep up. Use USB 3.0; lower `FS` to `30.72e6` in `radar_params.py`; close other apps. |
-| `U` (underflow) / `L` (late) | TX starved / timing. Reduce `FS`; increase `num_send_frames`. |
+| `O` (overflow) / `U` (underflow) on console | 50 MSPS full-duplex exceeds USB3; the shipped default is `B=30e6`/`FS=40e6` (5 m res) which fits. If flags persist, drop to `B=20e6`/`FS=25e6` (7.5 m res). Keep `FS > B` — lowering `FS` below the sweep bandwidth aliases the chirp. Use USB 3.0, close other apps. |
+| `L` (late) | TX timing starved. Increase `num_send_frames` in `DEVICE_ARGS`; reduce `FS`/`B` together. |
 | Big spike only at range 0 | Direct-path/DC/LO leakage — expected. Ensure `R_SEARCH_MIN` excludes it; increase antenna isolation. |
 | Range peak drifts slowly | AD9361 TX/RX LO drift. Affects **phase/fine** ranging only; keep φ referenced to same-sweep direct path. Coarse FFT range is unaffected. |
 | No target peak | Increase `TX_GAIN`/`RX_GAIN`; point antennas at a strong reflector; confirm target is beyond `R_SEARCH_MIN` (~7.5 m). |

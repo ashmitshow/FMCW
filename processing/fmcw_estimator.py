@@ -57,6 +57,57 @@ _POS_BINS = np.arange(rp.N_SWEEP // 2)
 _RANGE_AXIS = (_POS_BINS * rp.FREQ_RES) / rp.BEAT_PER_M   # metres per bin
 
 
+# ---------------------------------------------------------------------------
+# De-chirp reference and hardware-lag alignment
+# ---------------------------------------------------------------------------
+# The flowgraph now captures the RAW RX stream (it does NOT de-chirp in hardware,
+# because the RX is delayed from the transmitted chirp by a large, session-
+# dependent TX->RX loopback latency that a hardware mixer cannot align out).
+# The de-chirp reference below is generated from the SAME formula as
+# scripts/gen_chirp.py, so it is bit-for-bit the transmitted waveform's phase.
+def _make_reference() -> np.ndarray:
+    """Unit-amplitude copy of the transmitted LFM chirp (one period), complex64.
+    Amplitude is irrelevant for de-chirp/correlation; only the phase matters."""
+    n = np.arange(rp.N_SWEEP)
+    t = n / rp.FS
+    phase = np.pi * rp.ALPHA * (t - rp.T_SWEEP / 2.0) ** 2
+    return np.exp(1j * phase).astype(np.complex64)
+
+
+REF = _make_reference()          # de-chirp reference (transmitted chirp phase)
+_REF_F = np.fft.fft(REF)         # precomputed FFT for cross-correlation
+
+
+def estimate_lag(raw_sweep: np.ndarray) -> tuple[int, float]:
+    """Cross-correlate one RAW RX sweep against the reference chirp to find the
+    TX->RX hardware loopback delay (in samples).  Returns (lag, quality) where
+    quality = correlation peak / median (a value >> 1 means a confident lock).
+
+    The chirp is periodic (period N_SWEEP), so the lag is taken modulo N_SWEEP
+    and the reference is simply np.roll'd by it to align with the RX.
+    """
+    x = np.asarray(raw_sweep, dtype=np.complex64)
+    if x.size != rp.N_SWEEP:                     # pad/trim to one period
+        x = (np.concatenate([x, np.zeros(rp.N_SWEEP - x.size, np.complex64)])
+             if x.size < rp.N_SWEEP else x[:rp.N_SWEEP])
+    xc = np.abs(np.fft.ifft(np.fft.fft(x) * np.conj(_REF_F)))
+    lag = int(np.argmax(xc))
+    quality = float(xc.max() / (np.median(xc) + 1e-12))
+    return lag, quality
+
+
+def dechirp(raw_sweep: np.ndarray, lag: int) -> np.ndarray:
+    """De-chirp one RAW RX sweep: beat = RX * conj(reference aligned by `lag`).
+    The result is the same 'beat' signal the old hardware mixer was meant to
+    produce, but with the loopback delay correctly compensated."""
+    x = np.asarray(raw_sweep, dtype=np.complex64)
+    if x.size != rp.N_SWEEP:
+        x = (np.concatenate([x, np.zeros(rp.N_SWEEP - x.size, np.complex64)])
+             if x.size < rp.N_SWEEP else x[:rp.N_SWEEP])
+    ref_aligned = np.roll(REF, lag)
+    return x * np.conj(ref_aligned)
+
+
 def _parabolic(mag_db: np.ndarray, k: int) -> float:
     """Sub-bin offset of a peak at index k via 3-point log-parabola fit."""
     if k <= 0 or k >= len(mag_db) - 1:
@@ -107,7 +158,7 @@ def estimate_range(beat_sweep: np.ndarray,
 
     # SNR: peak vs. median of the search band
     noise = np.median(band) + 1e-12
-    snr_db = float(20.0 * np.log10(mag[k] / noise))
+    snr_db = float(20.0 * np.log10((mag[k] + 1e-12) / noise))
 
     return RangeEstimate(
         r_coarse=r_coarse, r_interp=r_interp, phi=phi, beat_hz=beat_hz,

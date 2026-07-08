@@ -1,20 +1,27 @@
 # FMCW Radar — USRP B210 + GNU Radio 3.10
 
 A hybrid FMCW (frequency-modulated continuous-wave) radar on a **single USRP B210**:
-a **GNU Radio** flowgraph transmits a 2.44 GHz / 40 MHz chirp and captures the
+a **GNU Radio** flowgraph transmits a 2.44 GHz / 30 MHz chirp and captures the
 de-chirped beat stream; **Python** does the range FFT, phase-based fine ranging, and
 visualization.
 
-- **Band:** 2.4 GHz ISM, 40 MHz sweep → **range resolution 3.75 m**
+- **Band:** 2.4 GHz ISM, 30 MHz sweep (40 MSPS) → **range resolution 5 m**
 - **Output:** range (coarse FFT + parabolic interp) + phase displacement (sub-mm, relative)
 - **Front-end:** over-the-air (TX/RX antenna → RX2 antenna)
 
 ```
-scripts/gen_chirp.py ─► chirp.bin ─► flowgraph (TX + de-chirp) ─► beat.cfile / ZMQ
-                                                                        │
-                                        fmcw_range.py (batch) ◄─────────┤
-                                        fmcw_live.py  (live)  ◄─────────┘
+scripts/gen_chirp.py ─► chirp.bin ─► flowgraph (TX + RAW-RX capture) ─► beat.cfile / ZMQ
+                                                                            │  (raw RX)
+                                        fmcw_range.py (batch) ◄─────────────┤
+                                        fmcw_live.py  (live)  ◄─────────────┘
 ```
+
+The de-chirp is done in **Python**, not the flowgraph: the RX is delayed from the
+transmitted chirp by a large, session-dependent TX→RX loopback latency, so the
+processing cross-correlates each RX sweep against the reference chirp to measure
+that lag, then de-chirps with the reference aligned to it (this is the
+calibration — it locks the direct-path leakage to range 0). See
+[docs/WAVEFORM_MATH.md](docs/WAVEFORM_MATH.md).
 
 ## Quick start (on the Ubuntu 24 box with the B210 attached)
 

@@ -42,6 +42,8 @@ def main() -> None:
     ap.add_argument("beat", nargs="?", default=os.path.join(_REPO, rp.BEAT_FILE),
                     help="complex64 beat stream file")
     ap.add_argument("--max-sweeps", type=int, default=2000)
+    ap.add_argument("--skip-sec", type=float, default=0.5,
+                    help="drop this many seconds of start-up (underflow-heavy) samples")
     ap.add_argument("--guard", type=int, default=0,
                     help="zero N samples at each sweep edge (reset-transient guard)")
     ap.add_argument("--out", default=os.path.join(_REPO, "range_result.png"))
@@ -53,13 +55,25 @@ def main() -> None:
 
     print(rp.summary())
     print("=" * 55)
-    beat = np.fromfile(args.beat, dtype=np.complex64)
-    sweeps = est.segment_sweeps(beat, n_sweeps=args.max_sweeps, guard=args.guard)
+    raw = np.fromfile(args.beat, dtype=np.complex64)
+    skip = int(args.skip_sec * rp.FS)              # drop underflow-heavy start-up
+    raw = raw[skip:] if raw.size > skip + rp.N_SWEEP else raw
+    sweeps = est.segment_sweeps(raw, n_sweeps=args.max_sweeps, guard=args.guard)
     n = sweeps.shape[0]
-    print(f"  beat samples : {beat.size:,}  ->  {n} sweeps")
+    print(f"  raw RX samples : {raw.size:,}  ->  {n} sweeps "
+          f"(after {args.skip_sec:.1f}s skip)")
 
-    # Per-sweep estimates
-    ests = [est.estimate_range(s) for s in sweeps]
+    # --- calibration: TX->RX loopback lag is constant post-warmup; take the
+    # mode over several sweeps so an occasional drop-corrupted sweep can't skew it.
+    lags = np.array([est.estimate_lag(sweeps[i])[0] for i in range(min(n, 50))])
+    vals, cnts = np.unique(lags, return_counts=True)
+    lag = int(vals[np.argmax(cnts)])
+    _, q = est.estimate_lag(sweeps[0])
+    print(f"  loopback lag   : {lag} samples ({lag/rp.FS*1e6:.1f} us)  "
+          f"[locked in {cnts.max()}/{len(lags)} sweeps, corr {q:.0f}x]")
+
+    # Per-sweep estimates (de-chirp each raw sweep with the aligned reference)
+    ests = [est.estimate_range(est.dechirp(s, lag)) for s in sweeps]
     r_interp = np.array([e.r_interp for e in ests])
     phi = np.array([e.phi for e in ests])
     snr = np.array([e.snr_db for e in ests])
