@@ -43,8 +43,8 @@ class FmcwTxCapture(gr.top_block):
         gr.top_block.__init__(self, "FMCW TX + Capture")
 
         # --- source: repeating chirp file (TX waveform AND de-chirp reference) ---
+        # repeat=True; default begin_tag is already PMT_NIL, so no set_begin_tag needed.
         self.chirp_src = blocks.file_source(gr.sizeof_gr_complex, chirp_file, True)
-        self.chirp_src.set_begin_tag(gr.PMT_NIL)
 
         # --- USRP TX (B210, TX/RX antenna) ---
         self.usrp_sink = uhd.usrp_sink(
